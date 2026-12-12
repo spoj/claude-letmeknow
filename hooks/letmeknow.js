@@ -8,11 +8,8 @@
 // `ready` names the session's fingerprint and its own program, which runs the commands of Claude's letmeknow tool, once
 // ready. The tool's description tells Claude its session: where an organization manages Claude Code, only the plugins
 // it lists can add to the system prompt.
-const MINOR = '0.28'
+const MINOR = '0.29'
 const TOOL = 'mcp__letmeknow__letmeknow'
-// How long a sibling has to start and make its invite: back from a while away, its invite first catches up, up to about
-// two minutes.
-const INVITE_WAIT = 180_000
 // How long the lines the session prints wait for more before they reach Claude together.
 const DEBOUNCE = 2000
 
@@ -55,53 +52,14 @@ async function settings($) {
 	return (await $.fs.exists(path)) ? JSON.parse(await $.fs.read(path)) : {}
 }
 
-// An invite into `group` from `sibling`, another session of this machine in it: a running one, or a stopped one that runs
-// only until `use` is done with the link, or the Claude Code session ends. A sibling that has no invite within
-// INVITE_WAIT fails, so that the next one is asked.
-async function inviteFrom($, current, bin, sibling, group, use) {
-	const invite = async () => JSON.parse(await letmeknow($, [bin, '--session', sibling.fp, 'invite', '--group', group], { timeoutMs: INVITE_WAIT })).link
-	if (sibling.running) return use(await invite())
-	const listen = $.process.spawn({ argv: [bin, '--session', sibling.fp, 'listen'] })
-	current.sibling = listen
-	try {
-		await new Promise((resolve, reject) => {
-			$.clock.after(INVITE_WAIT, () => reject(new Error(`session ${sibling.fp} was not ready within ${INVITE_WAIT / 1000} s`)))
-			;(async () => {
-				let printed = ''
-				let errors = ''
-				for await (const { stream, text } of listen) {
-					if (stream === 'stderr') errors += text
-					// Its first line is its `ready`.
-					else if ((printed += text).includes('\n')) resolve()
-				}
-				reject(new Error(`session ${sibling.fp} stopped (exit ${(await listen.result).code}): ${errors.trim()}`))
-			})().catch(reject)
-		})
-		await use(await invite())
-	} finally {
-		listen.return()
-	}
-}
-
-// Joins the session `fp` to each listed group it is not in, through a sibling: a running one first; while `listen` runs
-// it for the Claude Code session.
+// Terminals share enrollment with their device.
 async function joinListed($, current, listen, bin, fp) {
 	if (!current.join.length) return
 	const { sessions } = JSON.parse(await letmeknow($, [bin, 'sessions']))
+	if (current.listen !== listen) return
+	const groups = sessions.find(s => s.fp === fp)?.groups ?? []
 	for (const group of current.join) {
-		if (sessions.find(s => s.fp === fp)?.groups?.includes(group)) continue
-		const siblings = sessions.filter(s => s.fp !== fp && s.groups?.includes(group)).sort((a, b) => Number(!!b.running) - Number(!!a.running))
-		const failures = []
-		for (const sibling of siblings) {
-			if (current.listen !== listen) return
-			try {
-				await inviteFrom($, current, bin, sibling, group, link => letmeknow($, [bin, '--session', fp, 'join', link], { timeoutMs: 600_000 }))
-				break
-			} catch (error) {
-				failures.push(`${sibling.fp}: ${error.message}`)
-			}
-		}
-		if (failures.length === siblings.length && current.listen === listen) $.ui.log(`cannot join ${group} through a session of this machine${failures.length ? ` (${failures.join('; ')})` : ''}`)
+		if (!groups.includes(group)) $.ui.log(`device not enrolled in ${group}. Ask its admin for an invite.`)
 	}
 }
 
@@ -124,7 +82,7 @@ async function start($) {
 	})
 	await $.command.register({
 		name: 'letmeknow-update',
-		description: `Runs this Claude Code session's letmeknow session again with the newest ${MINOR} release, as the same session, once Claude is idle`,
+		description: `Runs this Claude Code session's letmeknow session again with the newest ${MINOR} release, on a fresh route, once Claude is idle`,
 	})
 	begin($, current).catch(error => {
 		current.reject(error)
@@ -228,31 +186,24 @@ export function register(on) {
 		const program = ['npx', '-y', '--loglevel=error', `@letmeknow/cli@${to}`]
 		// npx fetches it while the session runs on.
 		await letmeknow($, [...program, '--version'], { timeoutMs: 600_000 })
-		// A session that stops in no group is deleted, so one in none runs again as a new session.
-		const { groups } = JSON.parse(await letmeknow($, [current.bin, '--session', fp, 'groups']))
 		// Tools wait for the session to run again.
 		current.ready = new Promise((resolve, reject) => Object.assign(current, { resolve, reject }))
 		current.ready.catch(() => {})
 		const old = current.listen
 		current.listen = undefined
 		old.return()
-		// The join it ran for goes no further.
-		current.sibling?.return()
-		const argv = [...program, ...(groups ? ['--session', fp, 'listen'] : ['listen'])]
-		// The engine kills a process without waiting for it to go, and until it has, the session is running already.
-		const again = () => session === current && run($, current, argv, (code, errors) => errors.endsWith('this session is already running') ? $.clock.after(500, again) : stopped($, current, code, errors))
-		again()
+		// A Claude terminal is ephemeral. Restart on a fresh route in the same home.
+		if (session === current) run($, current, [...program, 'listen'])
 		return { text: `${await current.ready} runs ${to}, updated from ${from}` }
 	}).catch(($, e, next) => ({ text: next.error.message ?? 'the session is not ready yet' }))
 	// After /clear or /resume the process goes on without a new session.start, and so does its letmeknow session.
-	// letmeknow deletes one that stops in no group.
+	// Closing a terminal retires its route.
 	on('session.end', ($, e, next) => {
 		if (!session || e.reason === 'clear' || e.reason === 'resume') return next(e)
 		// Between the update's stop and run, none runs.
 		session.listen?.return()
 		session.listen = undefined
 		// A sibling run for a join stops too, and the join goes no further.
-		session.sibling?.return()
 		session.reject(new Error('this Claude Code session has left letmeknow'))
 		session = undefined
 		timer?.cancel()
