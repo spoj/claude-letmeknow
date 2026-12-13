@@ -9,8 +9,8 @@ type Child = { argv: string[]; env: [string, unknown][]; closed: boolean; write(
 
 // Stubs what the mod calls: npm lists `versions` (none: it cannot be reached), ~/.claude/letmeknow.json holds `settings`,
 // each spawn is a child whose output the test writes, and `answer` answers each command run, by default with what it ran.
-function host(on: any, { versions = ['0.29.0'] as string[] | null, settings = undefined as object | undefined, fail = undefined as string | undefined } = {}) {
-  mock.env(on, { HOME: '/home/me' })
+function host(on: any, { disabled = false, versions = ['0.29.0'] as string[] | null, settings = undefined as object | undefined, fail = undefined as string | undefined } = {}) {
+  mock.env(on, { HOME: '/home/me', ...(disabled ? { CLAUDE_LETMEKNOW_DISABLE: '1' } : {}) })
   const h = {
     clock: mock.clock(on),
     versions,
@@ -267,4 +267,12 @@ test('a listen that cannot start is told in the transcript', async ($, on) => {
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
   await settle()
   expect(h.logs).toEqual([expect.stringContaining('ENOENT')])
+})
+
+test('a terminal managed by hc-lmk keeps its single listener on start and attach', async ($, on) => {
+  const h = host(on, { disabled: true })
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await $.session.attach({ clientId: 'client' })
+  await settle()
+  expect([h.tools, h.commands, h.env, h.fetches, h.spawns]).toEqual([[], [], [], [], []])
 })

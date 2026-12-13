@@ -16,6 +16,8 @@ Installed at user scope, it loads in the terminal, the Desktop app's local sessi
 - `listen` runs through npx, so it needs Node. At each start the plugin looks up the newest stable 0.29.x release on npm and runs it by its exact version, `npx -y @letmeknow/cli@0.29.<patch>`: for a range, as `@0.29`, npx runs any release it has cached. npm checks the package's integrity and keeps each version in a folder of its own, so a running session keeps its program while new sessions take a new patch. Where npm cannot be reached, it says so and runs `npx -y @letmeknow/cli@0.29`, one npx has cached. (pi-letmeknow downloads and unpacks the package itself; a mod cannot, as `$.http.fetch` and `$.fs` carry text alone.)
 - `/letmeknow-update` selects the newest patch after the agent goes idle. Claude gets a new temporary route.
 
+When launched through `hc-lmk`, the wrapper sets `CLAUDE_LETMEKNOW_DISABLE=1`. The plugin leaves that terminal’s listener and environment alone. Use `lmk` in that terminal.
+
 ## Working on it
 
 ```bash

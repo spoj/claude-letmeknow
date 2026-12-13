@@ -64,7 +64,8 @@ async function joinListed($, current, listen, bin, fp) {
 }
 
 async function start($) {
-	if (session) return
+	// hc-lmk already owns this terminal's listener and environment.
+	if (await $.env.get('CLAUDE_LETMEKNOW_DISABLE') === '1' || session) return
 	const current = {}
 	current.ready = new Promise((resolve, reject) => Object.assign(current, { resolve, reject }))
 	// Commands wait for it; one never ready fails them.
