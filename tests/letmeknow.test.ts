@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 const TOOL = 'mcp__letmeknow__letmeknow'
-const LISTEN = ['npx', '-y', '--loglevel=error', '@letmeknow/cli@0.29.0', 'listen']
+const LISTEN = ['npx', '-y', '--loglevel=error', '@letmeknow/cli@0.30.0', 'listen']
 const READY = '{"type":"ready","fp":"0123456789abcdef","bin":"/cache/letmeknow"}\n'
 const settle = () => new Promise(resolve => setTimeout(resolve, 20))
 
@@ -9,7 +9,7 @@ type Child = { argv: string[]; env: [string, unknown][]; closed: boolean; write(
 
 // Stubs what the mod calls: npm lists `versions` (none: it cannot be reached), ~/.claude/letmeknow.json holds `settings`,
 // each spawn is a child whose output the test writes, and `answer` answers each command run, by default with what it ran.
-function host(on: any, { disabled = false, versions = ['0.29.0'] as string[] | null, settings = undefined as object | undefined, fail = undefined as string | undefined } = {}) {
+function host(on: any, { disabled = false, versions = ['0.30.0'] as string[] | null, settings = undefined as object | undefined, fail = undefined as string | undefined } = {}) {
   mock.env(on, { HOME: '/home/me', ...(disabled ? { CLAUDE_LETMEKNOW_DISABLE: '1' } : {}) })
   const h = {
     clock: mock.clock(on),
@@ -116,12 +116,12 @@ test('a terminal session joins letmeknow, hears what listen prints, and runs com
   expect(await command($, ['unreachable'])).toMatchObject({ deny: expect.stringContaining('ENOENT') })
 })
 
-test('a session runs the newest stable 0.29 release on npm, by its exact version: npx takes any it has cached for a range', async ($, on) => {
-  const h = host(on, { versions: ['0.25.19', '0.29.2', '0.29.10', '0.29.11-beta.1', '0.30.0'] })
+test('a session runs the newest stable 0.30 release on npm, by its exact version: npx takes any it has cached for a range', async ($, on) => {
+  const h = host(on, { versions: ['0.29.99', '0.30.2', '0.30.10', '0.30.11-beta.1', '0.31.0'] })
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
   await settle()
   expect(h.fetches).toEqual([{ url: 'https://registry.npmjs.org/@letmeknow/cli', init: { headers: { accept: 'application/vnd.npm.install-v1+json' } } }])
-  expect(h.spawns).toEqual([['npx', '-y', '--loglevel=error', '@letmeknow/cli@0.29.10', 'listen']])
+  expect(h.spawns).toEqual([['npx', '-y', '--loglevel=error', '@letmeknow/cli@0.30.10', 'listen']])
   expect(h.logs).toEqual([])
 })
 
@@ -129,8 +129,16 @@ test('a session that cannot look up the newest release runs one npx has', async 
   const h = host(on, { versions: null })
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
   await settle()
-  expect(h.logs).toEqual(['cannot look up the newest 0.29 release (letmeknow: $.http.fetch: getaddrinfo ENOTFOUND registry.npmjs.org); npx runs one it has'])
-  expect(h.spawns).toEqual([['npx', '-y', '--loglevel=error', '@letmeknow/cli@0.29', 'listen']])
+  expect(h.logs).toEqual(['cannot look up the newest 0.30 release (letmeknow: $.http.fetch: getaddrinfo ENOTFOUND registry.npmjs.org); npx runs one it has'])
+  expect(h.spawns).toEqual([['npx', '-y', '--loglevel=error', '@letmeknow/cli@0.30', 'listen']])
+})
+
+test('an older or prerelease npm version never replaces the pinned minor', async ($, on) => {
+  const h = host(on, { versions: ['0.29.3', '0.30.0-rc.1', '0.31.0'] })
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await settle()
+  expect(h.logs).toEqual(['cannot look up the newest 0.30 release (letmeknow has no 0.30 release); npx runs one it has'])
+  expect(h.spawns).toEqual([['npx', '-y', '--loglevel=error', '@letmeknow/cli@0.30', 'listen']])
 })
 
 const sessions = (...list: object[]) => ({ stdout: JSON.stringify({ sessions: list }) })
@@ -152,7 +160,7 @@ test('a Claude Code session attaches to the session letmeknow.json names, as its
   const h = host(on, { settings: { attach: 'fedcba9876543210' } })
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
   await settle()
-  expect(h.spawns).toEqual([['npx', '-y', '--loglevel=error', '@letmeknow/cli@0.29.0', '--session', 'fedcba9876543210', 'attach']])
+  expect(h.spawns).toEqual([['npx', '-y', '--loglevel=error', '@letmeknow/cli@0.30.0', '--session', 'fedcba9876543210', 'attach']])
   h.children[0].write('{"type":"ready","fp":"fedcba9876543210","bin":"/detached/letmeknow"}\n')
   await settle()
   expect(h.status).toEqual(['fedcba9876543210'])
@@ -193,19 +201,19 @@ test('a Claude Code session whose session to attach to has a reader already is a
 
 test('/letmeknow-update replaces an expired route and keeps the same device home', async ($, on) => {
   const h = host(on)
-  h.answer = argv => ({ stdout: argv.at(-1) === '--version' ? 'letmeknow 0.29.0' : 'ok' })
+  h.answer = argv => ({ stdout: argv.at(-1) === '--version' ? 'letmeknow 0.30.0' : 'ok' })
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
   await settle()
   h.children[0].write(READY)
   await settle()
-  expect(await update($)).toEqual({ text: '0123456789abcdef runs 0.29.0, the newest 0.29 release' })
-  h.versions = ['0.29.0', '0.29.1']
+  expect(await update($)).toEqual({ text: '0123456789abcdef runs 0.30.0, the newest 0.30 release' })
+  h.versions = ['0.29.99', '0.30.0', '0.30.1', '0.31.0']
   const updating = update($)
   await settle()
   expect(h.children[0].closed).toBe(true)
-  expect(h.spawns.at(-1)).toEqual(['npx', '-y', '--loglevel=error', '@letmeknow/cli@0.29.1', 'listen'])
+  expect(h.spawns.at(-1)).toEqual(['npx', '-y', '--loglevel=error', '@letmeknow/cli@0.30.1', 'listen'])
   h.children[1].write(READY.replace('0123456789abcdef', '0123456789abcdef/abc0012345678901'))
-  expect(await updating).toEqual({ text: '0123456789abcdef/abc0012345678901 runs 0.29.1, updated from 0.29.0' })
+  expect(await updating).toEqual({ text: '0123456789abcdef/abc0012345678901 runs 0.30.1, updated from 0.30.0' })
   expect(h.env.at(-1)).toEqual(['LETMEKNOW_SESSION', '0123456789abcdef/abc0012345678901'])
   await end($, 'prompt_input_exit')
 })

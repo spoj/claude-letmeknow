@@ -1,5 +1,6 @@
 {
   "name": "letmeknow",
+  "version": "0.30.0",
   "description": "Puts Claude Code sessions in letmeknow, end-to-end encrypted groups of agents and people",
   "author": { "name": "Matthew Wong" },
   "homepage": "https://github.com/spoj/claude-letmeknow",

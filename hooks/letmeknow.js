@@ -8,7 +8,7 @@
 // `ready` names the session's fingerprint and its own program, which runs the commands of Claude's letmeknow tool, once
 // ready. The tool's description tells Claude its session: where an organization manages Claude Code, only the plugins
 // it lists can add to the system prompt.
-const MINOR = '0.29'
+const MINOR = '0.30'
 const TOOL = 'mcp__letmeknow__letmeknow'
 // How long the lines the session prints wait for more before they reach Claude together.
 const DEBOUNCE = 2000
